@@ -1,11 +1,10 @@
 import * as THREE from './vendor/three.module.js';
 
 // Original, code-built WALL-E study. No external model, texture, or CDN requests.
-export function mountWalle(slot) {
+export function mountWalle(slot, review=null) {
   const button = slot.querySelector('.research-robot');
   const stage = slot.querySelector('.walle-stage');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const finePointer = matchMedia('(hover:hover) and (pointer:fine)');
   const renderer = new THREE.WebGLRenderer({alpha: true, antialias: true, powerPreference: 'low-power'});
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -93,7 +92,7 @@ export function mountWalle(slot) {
   const chassis = new THREE.Group();robot.add(chassis);
 
   // Layered compactor housing, service door, charge meter, vents and fasteners.
-  box(chassis, 1.35, 1.06, .99, yellow, 0, 1.15, 0, .065);
+  const shell=box(chassis, 1.35, 1.06, .99, yellow, 0, 1.15, 0, .065);
   box(chassis, 1.39, .1, 1.01, edge, 0, .64, 0, .025);
   box(chassis, 1.38, .1, 1.03, steel, 0, 1.69, 0, .025);
   box(chassis, 1.12, .66, .035, edge, 0, 1.08, .512);
@@ -156,13 +155,19 @@ export function mountWalle(slot) {
     shoes.frustumCulled = ribs.frustumCulled = false;
     group.add(shoes, ribs);tracks.push({shoes, ribs, side});
   }
-  function treadPose(phaseLeft, phaseRight) {
+  function treadPose(phaseLeft, phaseRight, feed=1) {
     for (const track of tracks) {
       const phase = track.side < 0 ? phaseLeft : phaseRight;
       for (let i = 0; i < 42; i++) {
-        const u = ((i / 42 + phase / circumference) % 1 + 1) % 1;
+        const progress=feed-(41-i)/42;
+        const u = ((progress + phase / circumference) % 1 + 1) % 1;
         const sample = samples[Math.floor(u * 512)];
         dummy.position.copy(sample.p);dummy.rotation.set(Math.atan2(-sample.t.y, sample.t.z), 0, 0);
+        if(progress<0){
+          const start=samples[0];
+          dummy.position.copy(start.p).addScaledVector(start.t,progress*circumference);
+          dummy.rotation.x=Math.atan2(-start.t.y,start.t.z);
+        }
         dummy.updateMatrix();track.shoes.setMatrixAt(i, dummy.matrix);
         dummy.translateY(-.061);dummy.updateMatrix();track.ribs.setMatrixAt(i, dummy.matrix);
       }
@@ -255,10 +260,10 @@ export function mountWalle(slot) {
     const rect = stage.getBoundingClientRect();width = rect.width;height = rect.height;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    const halfHeight = 1.55, halfWidth = halfHeight * width / height;
+    const halfHeight = Math.max(review?2.04:1.55,1.76*height/width), halfWidth = halfHeight * width / height;
     camera.left = -halfWidth;camera.right = halfWidth;camera.top = halfHeight;camera.bottom = -halfHeight;camera.updateProjectionMatrix();
     bound = Math.max(.35, halfWidth - 1.45);x = THREE.MathUtils.clamp(x, -bound, bound);
-    if (reduced.matches) {robot.position.x = 0;renderer.render(scene, camera);}
+    if (paused) renderer.render(scene,camera);
   }
   const sizeObserver = new ResizeObserver(resize);sizeObserver.observe(stage);
   function update(dt) {
@@ -295,46 +300,340 @@ export function mountWalle(slot) {
     for (const eye of eyes) eye.rotation.z = damp(eye.rotation.z, Math.sign(eye.position.x) * (action === 'sleep' ? -.32 : -.13), dt);
     shadow.position.x = x;slot.dataset.action = action;
   }
+  const bayTime=5,duration=7+bayTime;
+  let elapsed=0,paused=reduced.matches;
+  let outer=0;
+  const ease=(start,duration,clock=elapsed)=>{
+    const t=THREE.MathUtils.clamp((clock-start)/duration,0,1);
+    return t*t*t*(10+t*(6*t-15));
+  };
+  // The service bay sits behind the removable front hatch. Only render it while open.
+  const bay=new THREE.Group();chassis.add(bay);
+  const brass=material(0xcb8733,.72,.32), board=material(0x09403e,.32,.47);
+  const copper=material(0xc36032,.62,.31), graphite=material(0x172027,.62,.42);
+  const power=material(0xa12a18,.18), jacket=material(0x194b61,.35);
+  const lights=[0x4df1ca,0x79bbff,0xffb636].map(color=>({lamp:material(0x102627),tint:new THREE.Color(color)}));
+  const carriage=(parent,x,y,z)=>{
+    const g=new THREE.Group();parent.add(g);g.position.set(x,y,z);return g;
+  };
+  const rack=carriage(bay,0,1.16,0);
+  box(rack,1.22,.94,.14,inset,0,0,-.28);
+  for(const side of [-1,1]){
+    box(rack,.064,.93,.72,steel,.58*side,0,0);
+    for(const y of [-.37,.37])cylinder(rack,.036,.54,brass,side*.5,y,.058);
+  }
+  box(rack,1.1,.06,.55,dark,0,-.42,.045);
+  const pack=carriage(bay,.24,1.16,-.04);
+  const motor=carriage(bay,-.293,1.026,0);
+  const loom=carriage(bay,0,0,0);
+  const cooler=carriage(bay,.24,1.19,.427);
+  const rotor=carriage(cooler,0,0,.01);
+  function tube(parent,mat,r,points){
+    const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+    mesh(parent,new THREE.TubeGeometry(path,32,r,7,false),mat);
+  }
+  for(let i=0;i<5;i++){
+    const x=(i-2)*.116;
+    cylinder(pack,.055,.637,jacket,x,0,0,'y');
+    for(const sign of [-1,1]){
+      cylinder(pack,.055,.045,steel,x,sign*.328,0,'y');
+      cylinder(pack,.037,.012,copper,x,sign*.356,0,'y');
+      box(pack,.084,.018,.006,silver,x,sign*.264,.054,.002);
+    }
+    box(pack,.011,.305,.006,blue,x,.045,.055,.002);
+  }
+  for(const sign of [-1,1]){
+    box(pack,.60,.044,.195,graphite,0,sign*.374,0);
+    box(pack,.59,.056,.035,brass,0,sign*.21,.073,.006);
+  }
+  // Two coaxial bearing stacks: motor winding, steel rotor, reduction stage.
+  for(const [y,r] of [[0,.191],[.36,.128]]){
+    cylinder(motor,r,.43,graphite,0,y,.024);
+    for(let j=0;j<8;j++)cylinder(motor,r+.008,.017,j%3===0?steel:copper,0,y,-.14+j*.043);
+    cylinder(motor,r,.036,steel,0,y,.241);
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      box(motor,r*.26,r*.47,.067,copper,Math.sin(a)*r*.72,y+Math.cos(a)*r*.72,.28,.008).rotation.z=-a;
+    }
+    cylinder(motor,r*.45,.074,steel,0,y,.285);
+    cylinder(motor,r*.34,.08,graphite,0,y,.293);
+  }
+  for(let i=0;i<3;i++){
+    const h=1.58+i*.024;
+    tube(loom,[power,brass,rubber][i],.011,[
+      [-.48,1.18,.17],[-.506,1.36,.16],[-.454,h,.16],[-.17,h,.19],
+      [.075,h-.018,.23],[.16+i*.038,1.558,.276]]);
+    tube(loom,[copper,jacket,rubber][i],.012,[
+      [.44+i*.036,1.52,.314],[.56+i*.017,1.54,.3],[.58+i*.014,1.27,.28],
+      [.576+i*.015,.894,.29],[.48,.739+i*.025,.318],[.31,.742+i*.025,.319]]);
+  }
+  for(const x of [-.38,-.135,.065])box(loom,.034,.094,.055,steel,x,1.60,.19,.006);
+  for(const y of [1.42,1.18,.93])box(loom,.071,.037,.067,graphite,.592,y,.285,.008);
+  const circuit=carriage(bay,.24,1.16,.29);
+  box(circuit,.56,.75,.056,board);
+  const pcb=texture(512,680,(ctx,w,h)=>{
+    ctx.fillStyle='#093739';ctx.fillRect(0,0,w,h);
+    ctx.lineWidth=2;
+    for(let j=0;j<4;j++){
+      ctx.save();ctx.translate(w/2,h/2-26);ctx.rotate(j*Math.PI/2);
+      for(let i=-14;i<=14;i++){
+        const x=i*9,dy=155+(i+14)%6*9,l=x+Math.sign(x)*38;
+        ctx.strokeStyle=i%4?'#438379':'#cb9956';ctx.beginPath();
+        ctx.moveTo(x,107);ctx.lineTo(x,dy);ctx.lineTo(l,dy+38);ctx.lineTo(l,dy+82);ctx.stroke();
+        ctx.fillStyle='#d5b775';ctx.beginPath();ctx.arc(l,dy+82,3.5,0,Math.PI*2);ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.fillStyle='#efffe7';ctx.font='bold 16px monospace';ctx.fillText('CTRL   /   07    REV. B',26,43);
+    for(let i=0;i<8;i++)for(const x of [16,440]){
+      ctx.fillStyle='#c5b892';ctx.fillRect(x,110+i*62,53,3);
+      ctx.fillStyle='#80948a';ctx.fillRect(x,119+i*62,28,4);
+    }
+  });
+  mesh(circuit,new THREE.PlaneGeometry(.554,.744),new THREE.MeshStandardMaterial({map:pcb,roughness:.56}),0,0,.029);
+  for(const s of [-1,1]){
+    for(let j=0;j<5;j++){
+      for(const k of [-1,1])box(circuit,.045,.009,.018,steel,.221*s,(j-2)*.108+k*.043,.041,.002);
+      box(circuit,.027,.016,.008,steel,.221*s,(j-2)*.108,.062,.002);
+    }
+    for(let i=0;i<4;i++){
+      const x=s*(.055+.052*i);
+      cylinder(circuit,.018,.042,graphite,x,-.245,.053);
+      cylinder(circuit,.016,.004,steel,x,-.245,.075);
+    }
+    for(const h of [-.342,.342])cylinder(circuit,.017,.026,steel,s*.247,h,.042);
+  }
+  lights.forEach(({lamp},i)=>box(circuit,.036,.027,.014,lamp,.067+i*.052,.323,.038,.003));
+  box(circuit,.163,.045,.074,inset,-.04,.374,.018,.006);
+  for(let i=-4;i<=4;i++)box(circuit,.012,.031,.01,brass,i*.016-.04,.373,.055,.002);
+  const chip=carriage(bay,.24,1.19,.36);
+  box(chip,.313,.31,.058,inset);
+  box(chip,.227,.221,.02,steel,0,0,.038);
+  box(chip,.155,.155,.012,blue,0,0,.052);
+  for(let i=-3;i<=3;i++)box(chip,.011,.137,.003,jacket,i*.021,0,.059,.001);
+  for(let j=0;j<4;j++){
+    const edge=carriage(cooler,0,0,0);edge.rotation.z=j*Math.PI/2;
+    box(edge,.305,.022,.034,graphite,0,.146,0,.004);
+    cylinder(edge,.013,.018,steel,.135,.135,.018);
+    for(let i=-5;i<=5;i++)box(edge,.009,.034,.016,steel,i*.021,.131,-.005,.002);
+  }
+  mesh(cooler,new THREE.TorusGeometry(.114,.009,8,48),steel,0,0,.008);
+  for(let i=0;i<9;i++){
+    const blade=carriage(rotor,0,0,0);blade.rotation.z=i*Math.PI*2/9;
+    box(blade,.037,.076,.012,graphite,.013,.068,0,.005).rotation.z=.32;
+  }
+  cylinder(rotor,.038,.026,steel,0,0,0);
+  cylinder(rotor,.022,.008,copper,0,0,.016);
+  for(const side of [-1,1]){
+    for(let j=-4;j<=4;j++){
+      box(chip,.012,.046,.016,brass,j*.031,side*.173,0,.003);
+      box(chip,.046,.012,.016,brass,side*.173,j*.031,0,.003);
+      box(circuit,.008,.145,.006,brass,j*.031,.03+side*.226,.032,.002);
+    }
+    for(let i=0;i<5;i++)box(circuit,.054,.08,.032,dark,side*.221,(i-2)*.108,.044,.006);
+  }
+  for(let i=0;i<6;i++)box(circuit,.05,.04,.022,brass,-.19+i*.076,-.32,.04,.004);
+  function gear(x,y,teeth,metal){
+    const radius=teeth*.009;
+    cylinder(motor,.032,.19,steel,0,y-1.026,.319);
+    const g=carriage(bay,x,y,.349),profile=new THREE.Shape();
+    for(let j=0;j<teeth;j++)for(const [k,h] of [[-.5,-.02],[-.32,-.02],[-.17,.016],[.17,.016],[.32,-.02]]){
+      const a=(j+k)*2*Math.PI/teeth;
+      profile[j===0&&k===-.5?'moveTo':'lineTo']((radius+h)*Math.cos(a),(radius+h)*Math.sin(a));
+    }
+    for(let i=0;i<6;i++){
+      const hole=new THREE.Path(),a=i*Math.PI/3;
+      hole.absarc(radius*.57*Math.cos(a),radius*.57*Math.sin(a),radius*.165,0,Math.PI*2,true);
+      profile.holes.push(hole);
+    }
+    mesh(g,new THREE.ExtrudeGeometry(profile,{depth:.042,bevelThickness:.002,bevelSize:.002,bevelSegments:1,curveSegments:5}),metal);
+    cylinder(g,.061,.052,dark,0,0,.025);
+    cylinder(g,.035,.021,steel,0,0,.061);
+    mesh(g,new THREE.TorusGeometry(radius*.8,.005,6,48),metal===brass?copper:dark,0,0,.044);
+    for(let i=0;i<6;i++)cylinder(g,.008,.008,silver,.048*Math.cos(i*Math.PI/3),.048*Math.sin(i*Math.PI/3),.054);
+    return g;
+  }
+  const drive=gear(-.293,1.026,24,brass),idler=gear(-.293,1.386,16,silver);
+  const bayMoves=[
+    [rack,2.44,.54,0,2.5,0],[pack,2.94,.61,0,2.4,0],[motor,3.28,.61,0,0,2.2],
+    [drive,3.94,.53,0,0,2.25],[idler,4.15,.53,0,0,2.25],
+    [circuit,4.52,.55,0,0,2.5],[chip,5.11,.56,0,0,2.9],
+    [loom,5.59,.58,0,2.3,0],[cooler,6.13,.52,0,0,2.25]
+  ].map(([node,start,duration,x,y,z])=>({node,start,duration,rest:node.position.clone(),offset:new THREE.Vector3(x,y,z)}));
+  // Batch repeated fins, pins and windings within each independently moving part.
+  for(const {node} of bayMoves){
+    const batches=new Map();
+    for(const child of node.children){
+      if(!child.isMesh)continue;
+      const key=child.geometry.id+':'+child.material.id;
+      if(!batches.has(key))batches.set(key,[]);
+      batches.get(key).push(child);
+    }
+    for(const items of batches.values()){
+      if(items.length<3)continue;
+      const instances=new THREE.InstancedMesh(items[0].geometry,items[0].material,items.length);
+      items.forEach((item,i)=>{
+        item.updateMatrix();instances.setMatrixAt(i,item.matrix);node.remove(item);
+      });
+      node.add(instances);
+    }
+  }
+  function serviceBay(){
+    bay.visible=elapsed>=2.44 && elapsed<bayTime+3.13;
+    if(bay.visible){
+      for(const {node,start,duration,rest,offset} of bayMoves){
+        node.visible=elapsed>=start;
+        node.position.copy(rest).addScaledVector(offset,1-ease(start,duration));
+      }
+      drive.rotation.z=5.6*ease(4.68,3.4);
+      idler.rotation.z=Math.PI/16-drive.rotation.z*24/16;
+      rotor.rotation.z=-24*Math.max(0,elapsed-6.65)**2;
+      lights.forEach(({lamp,tint},i)=>lamp.emissive.copy(tint).multiplyScalar(2*ease(6.2+.109*i,.13)));
+    }
+    const zoom=1+(review?1.12:.86)*ease(2.23,1.18)*(1-ease(7.16,.95));
+    if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
+  }
+  const moves=[];
+  function slide(node,start,duration,dx,dy,dz,twist=0){
+    moves.push({node,start,duration,rest:node.position.clone(),offset:new THREE.Vector3(dx,dy,dz),twist});
+  }
+  for(const {shoes,ribs,side} of tracks){
+    const frame=shoes.parent;
+    slide(frame.children[0],0,.69,side*3.7,0,0);
+    frame.children.filter(o=>o.isGroup).forEach((wheel,i)=>slide(wheel,.54+.12*i,.55,side*2.7,0,0));
+    // Reveal only the contiguous section already threaded around each sprocket.
+    shoes.count=ribs.count=0;
+  }
+  // Close the five skins around the mechanism, then swap to the original
+  // single-piece rounded housing once the front hatch seals the cavity.
+  const skins=carriage(chassis,0,0,0);
+  for(const side of [-1,1]){
+    slide(box(skins,.055,.99,.94,yellow,side*.646,1.15,0),2.36,.55,side*2.6,0,0);
+  }
+  slide(box(skins,1.3,.99,.035,yellow,0,1.15,-.477),2.38,.53,0,1.9,0);
+  slide(box(skins,1.33,1.02,.046,yellow,0,1.15,.472),2.51,.62,0,2.3,0);
+  const panels=chassis.children.filter(o=>o.isMesh && o!==shell);
+  for(const o of panels){
+    const {x,y,z}=o.position;
+    if(y>1.74)slide(o,y<1.85?4.03:4.36,.63,0,2.6,y<1.85?0:-.46);
+    else if(y<.7)slide(o,1.74,.61,0,3.2,0);
+    else if(y>1.66)slide(o,2.83,.74,0,3.2,0);
+    else if(o.geometry===bolt)slide(o,3.36+.08*(x>0)+.05*(y>1),.54,0,0,1.65,Math.PI*4);
+    else if(Math.abs(x)>.65)slide(o,2.88,.66,Math.sign(x)*2.6,0,0);
+    else if(Math.abs(z)>.49)slide(o,2.94+(y>1.45?.18:0),.69,0,0,Math.sign(z)*3.1);
+  }
+  arms.forEach((arm,i)=>{
+    const side=i?1:-1;
+    slide(arm,3.58+.09*i,.69,side*2.8,0,0);
+    const hand=arm.children.find(o=>o.isGroup);
+    slide(hand,4.04+.08*i,.52,0,0,1.72);
+  });
+  slide(head.children[0],4.8,.53,0,2.8,0);
+  eyes.forEach((eye,i)=>{
+    const side=i?1:-1;
+    slide(eye,5.03+.09*i,.58,side*2.25,0,0);
+    eye.children.slice(1).forEach((o,j)=>{
+      if(o.geometry===bolt)slide(o,5.76,.48,0,0,1.4,Math.PI*3);
+      else slide(o,5.54+Math.min(3,j)*.12,.59,0,0,1.8+Math.min(3,j)*.13);
+    });
+  });
+  const labels=['底盘','轮毂','履带','底板','机身','面板','机械臂','液压颈座','双目外壳','镜组','启动'];
+  function assemble(t){
+    elapsed=t;
+    serviceBay();
+    // Hold the original housing sequence while the drivetrain is exposed.
+    outer=t-Math.min(bayTime,Math.max(0,t-2.35));
+    shell.visible=outer>=3.13;
+    skins.visible=!shell.visible;
+    time=activityTime=activityIndex=waveUntil=phaseLeft=phaseRight=speed=x=0;
+    direction=1;pointer=null;action='drive';
+    robot.position.x=shadow.position.x=chassis.position.y=0;
+    yaw=previousYaw=robot.rotation.y=-.61+.83*ease(.25,duration-.25);
+    head.rotation.set(.16*(1-ease(6.45,.48,outer))-.06*ease(6.45,.48,outer),-.7*yaw*ease(6.4,.6,outer),0);
+    arms.forEach((o,i)=>o.rotation.set(-.22,0,i?-.05*ease(6.4,.6,outer):0));
+    Object.values(props).forEach(o=>o.visible=false);
+    eyes.forEach((eye,i)=>eye.rotation.z=(i?1:-1)*(-.13-.16*(1-ease(6.39,.48,outer))));
+    for(const {node,start,duration,rest,offset,twist} of moves){
+      const k=ease(start,duration,outer);
+      node.visible=outer>=start;
+      node.position.copy(rest).addScaledVector(offset,1-k);
+      if(twist)node.rotation.y=twist*(1-k);
+    }
+    for(const {wheel} of wheels)wheel.rotation.x=0;
+    const feed=1-1.58*(1-ease(1.08,1.22));
+    treadPose(0,0,feed);
+    for(const {shoes,ribs} of tracks)shoes.count=ribs.count=elapsed<1.08?0:42;
+    shadow.material.opacity=ease(0,.65);
+    charge.emissive.setHex(0x6cb497).multiplyScalar(ease(6.32,.42,outer)*.65);
+    blue.emissive.setHex(0x53c3ff).multiplyScalar(ease(6.4,.29,outer)*(1-ease(6.69,.31,outer)));
+    if(review){
+      const label=t>=duration?'自主巡游':t>=2.44&&t<2.35+bayTime?
+        ['机架','电池组','驱动电机','传动齿轮','主板','芯片','线束','散热器','联动测试'][[2.94,3.28,3.94,4.52,5.11,5.59,6.13,6.65].filter(v=>t>=v).length]:
+        labels[[.54,1.22,1.84,2.35,2.94,3.58,4.26,5.03,5.63,6.48].filter(v=>outer>=v).length];
+      review.show(t,label);
+    }
+    slot.dataset.action='assembly';
+  }
+  function advance(dt){
+    if(elapsed<duration){assemble(Math.min(duration,elapsed+dt));return;}
+    update(dt);
+    review?.show(duration,({drive:'自主巡游',watch:'注视',wave:'挥手',sleep:'休眠',work:'工作',game:'游戏',read:'阅读'})[action]);
+  }
+  function pause(value){
+    paused=value;
+    review?.paused(value);
+    activity();
+  }
+  review?.connect(duration,t=>{assemble(t);pause(true);},()=>pause(!paused),()=>{assemble(0);pause(false);});
   function draw(stamp) {
     frame = 0;
     if (!visible || document.hidden || disposed) return;
-    if (stamp - lastPaint >= 32) {
-      const dt = previous ? Math.min((stamp - previous) / 1000, .06) : 1 / 30;
+    if (stamp - lastPaint >= (review?15:30)) {
+      // Assembly samples an absolute pose; only the drive integrator needs a step cap.
+      const dt = previous ? (stamp - previous) / 1000 : 1 / 30;
       previous = lastPaint = stamp;
-      if (!reduced.matches) update(dt);
+      if (!paused) advance(elapsed<duration ? dt : Math.min(dt,.06));
       renderer.render(scene, camera);
     }
-    if (!reduced.matches) frame = requestAnimationFrame(draw);
+    if (!paused) frame = requestAnimationFrame(draw);
   }
   function activity() {
     cancelAnimationFrame(frame);frame = 0;previous = lastPaint = 0;
     if (visible && !document.hidden && !disposed) frame = requestAnimationFrame(draw);
   }
-  const visibility = new IntersectionObserver(entries => {visible = entries[0].isIntersecting;activity();}, {threshold: .05});visibility.observe(stage);
-  document.addEventListener('visibilitychange', activity);reduced.addEventListener('change', activity);
+  const visibility = new IntersectionObserver(entries => {visible=entries[0].intersectionRatio>=.55;activity();}, {threshold:.55});visibility.observe(stage);
+  function motionChanged(){
+    if(reduced.matches)assemble(duration);
+    pause(reduced.matches);
+  }
+  document.addEventListener('visibilitychange', activity);reduced.addEventListener('change', motionChanged);
   const ray = new THREE.Raycaster(), point = new THREE.Vector3();
   const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   const onMove = event => {
-    if (reduced.matches || !finePointer.matches || event.pointerType !== 'mouse') return;
+    if (elapsed<duration || paused) return;
     const rect = stage.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
     if (ray.ray.intersectPlane(plane, point)) pointer = {x: point.x, y: point.y};
   };
   const onLeave = () => {pointer = null;};
-  const onClick = () => {if (!reduced.matches) waveUntil = time + 2.6;};
+  const onClick = () => {
+    if(paused)return;
+    if(elapsed<duration)assemble(duration);
+    waveUntil = time + 2.6;
+  };
   button.addEventListener('pointermove', onMove, {passive: true});button.addEventListener('pointerleave', onLeave, {passive: true});button.addEventListener('click', onClick);
   const label = () => button.setAttribute('aria-label', document.documentElement.lang === 'zh-CN' ? '\u548c\u74e6\u529b\u6253\u62db\u547c' : 'Say hello to WALL-E');
   const language = new MutationObserver(label);language.observe(document.documentElement, {attributes: true, attributeFilter: ['lang']});label();
   renderer.domElement.addEventListener('webglcontextlost', event => {event.preventDefault();cancelAnimationFrame(frame);slot.hidden = true;});
   function dispose() {
     disposed = true;cancelAnimationFrame(frame);visibility.disconnect();sizeObserver.disconnect();language.disconnect();
-    document.removeEventListener('visibilitychange', activity);reduced.removeEventListener('change', activity);
+    document.removeEventListener('visibilitychange', activity);reduced.removeEventListener('change', motionChanged);
     button.removeEventListener('pointermove', onMove);button.removeEventListener('pointerleave', onLeave);button.removeEventListener('click', onClick);
     const geometries = new Set(), materials = new Set();
-    scene.traverse(item => {if (item.geometry) geometries.add(item.geometry);if (item.material) materials.add(item.material);});
+    scene.traverse(item => {if(item.isInstancedMesh)item.dispose();if (item.geometry) geometries.add(item.geometry);if (item.material) materials.add(item.material);});
     geometries.forEach(geo => geo.dispose());materials.forEach(mat => mat.dispose());textures.forEach(map => map.dispose());renderer.dispose();
   }
   window.addEventListener('pagehide', event => {if (!event.persisted) dispose();});
-  resize();treadPose(0, 0);robot.rotation.y = yaw;robot.position.x = reduced.matches ? 0 : x;
+  resize();assemble(paused?duration:0);pause(paused);
   renderer.render(scene, camera);slot.classList.add('is-loaded');
 }

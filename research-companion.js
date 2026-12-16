@@ -1,7 +1,7 @@
 (() => {
   const slot = document.querySelector('.profile-companion');
   if (!slot) return;
-  const source = new URL('./walle-scene.js?v=20261020', document.currentScript.src);
+  const source = new URL('./walle-scene.js?v=assembly-20261216', document.currentScript.src);
   let started = false;
   const observer = new IntersectionObserver(async entries => {
     if (started || !entries[0].isIntersecting) return;
