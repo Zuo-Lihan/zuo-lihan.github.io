@@ -15,7 +15,8 @@ export function mountWalle(slot, review=null) {
   const camera = new THREE.OrthographicCamera(-5, 5, 1.8, -1.8, .1, 35);
   camera.position.set(0, 3.9, 12);
   camera.lookAt(0, 1.2, 0);
-  scene.add(new THREE.HemisphereLight(0xe5f3ff, 0x8a7762, 2.6));
+  const fill = new THREE.HemisphereLight(0xe5f3ff, 0x8a7762, 2.6);
+  scene.add(fill);
   const key = new THREE.DirectionalLight(0xfff2d9, 3.1);
   key.position.set(-3, 6, 5);
   scene.add(key);
@@ -301,6 +302,7 @@ export function mountWalle(slot, review=null) {
     shadow.position.x = x;slot.dataset.action = action;
   }
   const bayTime=5,duration=7+bayTime;
+  const rate=2;
   let elapsed=0,paused=reduced.matches;
   let outer=0;
   const ease=(start,duration,clock=elapsed)=>{
@@ -328,9 +330,12 @@ export function mountWalle(slot, review=null) {
   const loom=carriage(bay,0,0,0);
   const cooler=carriage(bay,.24,1.19,.427);
   const rotor=carriage(cooler,0,0,.01);
+  const wires=[];
   function tube(parent,mat,r,points){
     const path=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
-    mesh(parent,new THREE.TubeGeometry(path,32,r,7,false),mat);
+    const geo=new THREE.TubeGeometry(path,48,r,8,false);
+    mesh(parent,geo,mat);
+    wires.push(geo);
   }
   for(let i=0;i<5;i++){
     const x=(i-2)*.116;
@@ -359,16 +364,18 @@ export function mountWalle(slot, review=null) {
     cylinder(motor,r*.34,.08,graphite,0,y,.293);
   }
   for(let i=0;i<3;i++){
-    const h=1.58+i*.024;
-    tube(loom,[power,brass,rubber][i],.011,[
-      [-.48,1.18,.17],[-.506,1.36,.16],[-.454,h,.16],[-.17,h,.19],
-      [.075,h-.018,.23],[.16+i*.038,1.558,.276]]);
-    tube(loom,[copper,jacket,rubber][i],.012,[
-      [.44+i*.036,1.52,.314],[.56+i*.017,1.54,.3],[.58+i*.014,1.27,.28],
-      [.576+i*.015,.894,.29],[.48,.739+i*.025,.318],[.31,.742+i*.025,.319]]);
+    const h=1.56+i*.018,x=.468+i*.019;
+    tube(loom,[power,copper,rubber][i],.008,[
+      [-.453,1.13,.17],[-.49-i*.018,1.26,.18],[-.49-i*.018,1.47,.19],
+      [-.416,h,.205],[-.285,h,.21],[-.075,h,.22],[.055,h,.24],[.156+i*.04,1.55,.29]]);
+    tube(loom,[copper,jacket,rubber][i],.008,[
+      [.405,1.46+i*.018,.35],[x,1.423,.36],[x,1.26,.36],
+      [x,.927,.36],[.435,.839-i*.018,.36],[.337,.826-i*.018,.344]]);
   }
-  for(const x of [-.38,-.135,.065])box(loom,.034,.094,.055,steel,x,1.60,.19,.006);
-  for(const y of [1.42,1.18,.93])box(loom,.071,.037,.067,graphite,.592,y,.285,.008);
+  const clips=carriage(bay,0,0,0);
+  for(const x of [-.355,-.094])box(clips,.028,.067,.05,graphite,x,1.578,.22,.005);
+  for(const y of [1.35,1.07,.934])box(clips,.068,.028,.053,graphite,.487,y,.36,.005);
+  for(const [x,y] of [[.405,1.478],[.337,.808]])box(clips,.042,.066,.048,steel,x,y,.34,.004);
   const circuit=carriage(bay,.24,1.16,.29);
   box(circuit,.56,.75,.056,board);
   const pcb=texture(512,680,(ctx,w,h)=>{
@@ -403,7 +410,11 @@ export function mountWalle(slot, review=null) {
     }
     for(const h of [-.342,.342])cylinder(circuit,.017,.026,steel,s*.247,h,.042);
   }
-  lights.forEach(({lamp},i)=>box(circuit,.036,.027,.014,lamp,.067+i*.052,.323,.038,.003));
+  lights.forEach(({lamp},i)=>{
+    const x=.067+i*.055;
+    box(circuit,.052,.039,.024,graphite,x,.323,.049,.005);
+    box(circuit,.038,.018,.012,lamp,x,.323,.064,.004);
+  });
   box(circuit,.163,.045,.074,inset,-.04,.374,.018,.006);
   for(let i=-4;i<=4;i++)box(circuit,.012,.031,.01,brass,i*.016-.04,.373,.055,.002);
   const chip=carriage(bay,.24,1.19,.36);
@@ -458,7 +469,7 @@ export function mountWalle(slot, review=null) {
     [rack,2.44,.54,0,2.5,0],[pack,2.94,.61,0,2.4,0],[motor,3.28,.61,0,0,2.2],
     [drive,3.94,.53,0,0,2.25],[idler,4.15,.53,0,0,2.25],
     [circuit,4.52,.55,0,0,2.5],[chip,5.11,.56,0,0,2.9],
-    [loom,5.59,.58,0,2.3,0],[cooler,6.13,.52,0,0,2.25]
+    [clips,6.04,.32,0,0,.081],[cooler,6.13,.52,0,0,.78]
   ].map(([node,start,duration,x,y,z])=>({node,start,duration,rest:node.position.clone(),offset:new THREE.Vector3(x,y,z)}));
   // Batch repeated fins, pins and windings within each independently moving part.
   for(const {node} of bayMoves){
@@ -479,18 +490,26 @@ export function mountWalle(slot, review=null) {
     }
   }
   function serviceBay(){
+    const focus=ease(2.18,1.58)*(1-ease(6.9,1.46));
+    fill.intensity=2.6-1.48*focus;
+    rim.intensity=2.7+1.6*focus;
+    key.position.x=-3+focus*4.8*ease(4.4,3.3);
     bay.visible=elapsed>=2.44 && elapsed<bayTime+3.13;
     if(bay.visible){
+      // Thread each cable along its seated spline, never through the case.
+      loom.visible=elapsed>5.38;
+      wires.forEach((geo,i)=>geo.setDrawRange(0,48*Math.floor(48*ease(5.38+i*.042,.62))));
       for(const {node,start,duration,rest,offset} of bayMoves){
         node.visible=elapsed>=start;
         node.position.copy(rest).addScaledVector(offset,1-ease(start,duration));
       }
       drive.rotation.z=5.6*ease(4.68,3.4);
       idler.rotation.z=Math.PI/16-drive.rotation.z*24/16;
-      rotor.rotation.z=-24*Math.max(0,elapsed-6.65)**2;
-      lights.forEach(({lamp,tint},i)=>lamp.emissive.copy(tint).multiplyScalar(2*ease(6.2+.109*i,.13)));
+      const spin=Math.max(0,elapsed-6.65);
+      rotor.rotation.z=-7*(spin-(1-Math.exp(-5*spin))/5);
+      lights.forEach(({lamp,tint},i)=>lamp.emissive.copy(tint).multiplyScalar(1.6*ease(6.24+.25*i,.12)));
     }
-    const zoom=1+(review?1.12:.86)*ease(2.23,1.18)*(1-ease(7.16,.95));
+    const zoom=1+(review?1.02:.74)*focus;
     if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
   }
   const moves=[];
@@ -570,21 +589,21 @@ export function mountWalle(slot, review=null) {
       const label=t>=duration?'自主巡游':t>=2.44&&t<2.35+bayTime?
         ['机架','电池组','驱动电机','传动齿轮','主板','芯片','线束','散热器','联动测试'][[2.94,3.28,3.94,4.52,5.11,5.59,6.13,6.65].filter(v=>t>=v).length]:
         labels[[.54,1.22,1.84,2.35,2.94,3.58,4.26,5.03,5.63,6.48].filter(v=>outer>=v).length];
-      review.show(t,label);
+      review.show(t/rate,label);
     }
     slot.dataset.action='assembly';
   }
   function advance(dt){
-    if(elapsed<duration){assemble(Math.min(duration,elapsed+dt));return;}
+    if(elapsed<duration){assemble(Math.min(duration,elapsed+dt*rate));return;}
     update(dt);
-    review?.show(duration,({drive:'自主巡游',watch:'注视',wave:'挥手',sleep:'休眠',work:'工作',game:'游戏',read:'阅读'})[action]);
+    review?.show(duration/rate,({drive:'自主巡游',watch:'注视',wave:'挥手',sleep:'休眠',work:'工作',game:'游戏',read:'阅读'})[action]);
   }
   function pause(value){
     paused=value;
     review?.paused(value);
     activity();
   }
-  review?.connect(duration,t=>{assemble(t);pause(true);},()=>pause(!paused),()=>{assemble(0);pause(false);});
+  review?.connect(duration/rate,t=>{assemble(t*rate);pause(true);},()=>pause(!paused),()=>{assemble(0);pause(false);});
   function draw(stamp) {
     frame = 0;
     if (!visible || document.hidden || disposed) return;
